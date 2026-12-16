@@ -128,25 +128,25 @@ static inline int threading_atomic_ref_count_increment(struct threading_atomic_r
 #endif
 }
 
-static inline int threading_atomic_ref_count_decrement(struct threading_atomic_ref_count_type *ref)
+/* Returns the value of the counter before the decrement, 1 means the last reference has been released and
+0 means there was nothing to release. The counter must not be read afterwards, another thread may have freed it */
+static inline uintmax_t threading_atomic_ref_count_fetch_decrement(struct threading_atomic_ref_count_type *ref)
 {
 #if defined(__THREAD_SANITIZER__)
-	int result = 0;
+	uintmax_t count;
 
 	threading_mutex_lock(&ref->m);
 	{
-		if (ref->count == THREADING_ATOMIC_REF_COUNT_MIN)
-		{
-			result = 1;
-		}
-		else
+		count = ref->count;
+
+		if (count != THREADING_ATOMIC_REF_COUNT_MIN)
 		{
 			--ref->count;
 		}
 	}
 	threading_mutex_unlock(&ref->m);
 
-	return result;
+	return count;
 #else
 	uintmax_t count = atomic_load_explicit(&ref->count, memory_order_relaxed);
 
@@ -155,7 +155,7 @@ static inline int threading_atomic_ref_count_decrement(struct threading_atomic_r
 	{
 		if (count == THREADING_ATOMIC_REF_COUNT_MIN)
 		{
-			return 1;
+			return count;
 		}
 	} while (!atomic_compare_exchange_weak_explicit(&ref->count, &count, count - 1, memory_order_release, memory_order_relaxed));
 
@@ -164,8 +164,13 @@ static inline int threading_atomic_ref_count_decrement(struct threading_atomic_r
 		atomic_thread_fence(memory_order_acquire);
 	}
 
-	return 0;
+	return count;
 #endif
+}
+
+static inline int threading_atomic_ref_count_decrement(struct threading_atomic_ref_count_type *ref)
+{
+	return threading_atomic_ref_count_fetch_decrement(ref) == THREADING_ATOMIC_REF_COUNT_MIN;
 }
 
 static inline void threading_atomic_ref_count_destroy(struct threading_atomic_ref_count_type *ref)

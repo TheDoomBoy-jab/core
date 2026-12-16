@@ -20,10 +20,14 @@
 
 #include <gtest/gtest.h>
 
+#include <metacall/metacall.h>
+
 #include <reflect/reflect_template.h>
 #include <reflect/reflect_value_type.h>
 
+#include <atomic>
 #include <string>
+#include <thread>
 
 class reflect_template_test : public testing::Test
 {
@@ -947,4 +951,46 @@ TEST_F(reflect_template_test, TypeLifetime)
 	template_destroy(tpl);
 
 	EXPECT_EQ(1, type_destroyed);
+}
+
+TEST_F(reflect_template_test, ConcurrentDestroy)
+{
+	ASSERT_EQ((int)0, (int)metacall_initialize());
+
+	for (int i = 0; i < 20000; ++i)
+	{
+		struct template_test_impl_type impl = { 0, 0, 0, 0 };
+
+		struct template_type *tpl = template_create("concurrent", TYPE_FUNCTION, &impl, &template_test_singleton);
+
+		ASSERT_NE((struct template_type *)NULL, tpl);
+
+		/* One reference for each thread */
+		EXPECT_EQ(0, template_increment_reference(tpl));
+		EXPECT_EQ(0, template_increment_reference(tpl));
+
+		std::atomic<int> ready(0);
+
+		auto destroy = [&]() {
+			/* Wait for the other thread, so both release their reference at the same time */
+			++ready;
+
+			while (ready < 2)
+			{
+			}
+
+			template_destroy(tpl);
+		};
+
+		std::thread first(destroy);
+		std::thread second(destroy);
+
+		first.join();
+		second.join();
+
+		/* The template must be destroyed only once */
+		ASSERT_EQ(1, impl.destroy);
+	}
+
+	metacall_destroy();
 }

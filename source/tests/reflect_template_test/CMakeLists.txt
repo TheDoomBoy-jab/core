@@ -142,9 +142,16 @@ add_test(NAME ${target}
 )
 
 #
-# Define test labels
+# Define test properties
 #
 
 set_property(TEST ${target}
 	PROPERTY LABELS ${target}
+)
+
+include(TestEnvironmentVariables)
+
+test_environment_variables(${target}
+	""
+	${TESTS_ENVIRONMENT_VARIABLES}
 )
